@@ -126,3 +126,99 @@ BEGIN
     ORDER BY r.created_at DESC;
 END;
 $$ LANGUAGE plpgsql;
+
+
+-- ==== COMMENT PROCEDURES ====
+
+-- create_comment: inserts a top-level comment or a reply on a review.
+-- Validates: review exists, member exists. If parent_comment_id is
+-- NULL (top-level comment), the review's own author is NOT allowed
+-- to post one (they may only reply, per the brief's business rule).
+-- If parent_comment_id is given (a reply), it must belong to the
+-- same review.
+CREATE OR REPLACE FUNCTION create_comment(
+    p_review_id INTEGER,
+    p_member_id INTEGER,
+    p_parent_comment_id INTEGER,
+    p_comment_text TEXT
+) RETURNS INTEGER AS $$
+DECLARE
+    v_comment_id INTEGER;
+    v_review_author_id INTEGER;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM review WHERE id = p_review_id) THEN
+        RAISE EXCEPTION 'Review % does not exist', p_review_id;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM member WHERE id = p_member_id) THEN
+        RAISE EXCEPTION 'Member % does not exist', p_member_id;
+    END IF;
+
+    SELECT member_id INTO v_review_author_id FROM review WHERE id = p_review_id;
+
+    IF p_parent_comment_id IS NULL THEN
+        IF p_member_id = v_review_author_id THEN
+            RAISE EXCEPTION 'Review author cannot start a top-level comment; they may only reply';
+        END IF;
+    ELSE
+        IF NOT EXISTS (SELECT 1 FROM comment WHERE id = p_parent_comment_id AND review_id = p_review_id) THEN
+            RAISE EXCEPTION 'Parent comment % does not exist on review %', p_parent_comment_id, p_review_id;
+        END IF;
+    END IF;
+
+    INSERT INTO comment (review_id, member_id, parent_comment_id, comment_text)
+    VALUES (p_review_id, p_member_id, p_parent_comment_id, p_comment_text)
+    RETURNING id INTO v_comment_id;
+
+    RETURN v_comment_id;
+END;
+$$ LANGUAGE plpgsql;
+
+
+-- get_comments: returns all comments for a given review (flat list,
+-- oldest first), including parent_comment_id so the app can build
+-- the nested reply structure in the frontend.
+-- Validates: the review exists.
+CREATE OR REPLACE FUNCTION get_comments(p_review_id INTEGER)
+RETURNS TABLE (
+    comment_id INTEGER,
+    member_id INTEGER,
+    parent_comment_id INTEGER,
+    comment_text TEXT,
+    created_at TIMESTAMP
+) AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM review WHERE id = p_review_id) THEN
+        RAISE EXCEPTION 'Review % does not exist', p_review_id;
+    END IF;
+
+    RETURN QUERY
+    SELECT c.id, c.member_id, c.parent_comment_id, c.comment_text, c.created_at
+    FROM comment c
+    WHERE c.review_id = p_review_id
+    ORDER BY c.created_at ASC;
+END;
+$$ LANGUAGE plpgsql;
+
+
+-- delete_comment: permanently removes a comment (and, via the
+-- schema's ON DELETE CASCADE on parent_comment_id, any replies
+-- nested underneath it).
+-- Validates: the comment exists, and the member calling this is
+-- the comment's original author (ownership check).
+CREATE OR REPLACE FUNCTION delete_comment(
+    p_comment_id INTEGER,
+    p_member_id INTEGER
+) RETURNS VOID AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM comment WHERE id = p_comment_id) THEN
+        RAISE EXCEPTION 'Comment % does not exist', p_comment_id;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM comment WHERE id = p_comment_id AND member_id = p_member_id) THEN
+        RAISE EXCEPTION 'Member % is not the author of comment %', p_member_id, p_comment_id;
+    END IF;
+
+    DELETE FROM comment WHERE id = p_comment_id;
+END;
+$$ LANGUAGE plpgsql;
