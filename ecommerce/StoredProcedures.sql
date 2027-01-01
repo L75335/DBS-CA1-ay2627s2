@@ -222,3 +222,43 @@ BEGIN
     DELETE FROM comment WHERE id = p_comment_id;
 END;
 $$ LANGUAGE plpgsql;
+
+
+-- ==== DASHBOARD FUNCTIONS ====
+
+-- get_sale_order_summary: returns a per-product sales summary for
+-- the admin dashboard - units sold, total revenue, and number of
+-- completed orders, based only on COMPLETED sale orders. Products
+-- with zero completed sales still appear, with 0s, so the admin
+-- can see underperforming products too.
+CREATE OR REPLACE FUNCTION get_sale_order_summary()
+RETURNS TABLE (
+    product_id INTEGER,
+    product_name VARCHAR,
+    units_sold NUMERIC,
+    total_revenue NUMERIC,
+    completed_order_count INTEGER
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT
+        p.id AS product_id,
+        p.name AS product_name,
+        COALESCE(s.units_sold, 0) AS units_sold,
+        COALESCE(s.total_revenue, 0) AS total_revenue,
+        COALESCE(s.completed_order_count, 0)::INTEGER AS completed_order_count
+    FROM product p
+    LEFT JOIN (
+        SELECT
+            soi.product_id,
+            SUM(soi.quantity) AS units_sold,
+            SUM(soi.quantity * p2.unit_price) AS total_revenue,
+            COUNT(DISTINCT so.id) AS completed_order_count
+        FROM sale_order_item soi
+        JOIN sale_order so ON so.id = soi.sale_order_id AND so.status = 'COMPLETED'
+        JOIN product p2 ON p2.id = soi.product_id
+        GROUP BY soi.product_id
+    ) s ON s.product_id = p.id
+    ORDER BY total_revenue DESC;
+END;
+$$ LANGUAGE plpgsql;
