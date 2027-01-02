@@ -187,12 +187,18 @@ $$ LANGUAGE plpgsql;
 
 -- get_comments: returns all comments for a given review (flat list,
 -- oldest first), including parent_comment_id so the app can build
--- the nested reply structure in the frontend.
+-- the nested reply structure in the frontend. Joined with member to
+-- also return the commenter's username for display (same idea as
+-- get_reviews joining product for its display name) -- this adds a
+-- column, not new validation, so the existing behaviour is unchanged.
 -- Validates: the review exists.
+DROP FUNCTION IF EXISTS get_comments(INTEGER);
+
 CREATE OR REPLACE FUNCTION get_comments(p_review_id INTEGER)
 RETURNS TABLE (
     comment_id INTEGER,
     member_id INTEGER,
+    username VARCHAR,
     parent_comment_id INTEGER,
     comment_text TEXT,
     created_at TIMESTAMP
@@ -203,8 +209,9 @@ BEGIN
     END IF;
 
     RETURN QUERY
-    SELECT c.id, c.member_id, c.parent_comment_id, c.comment_text, c.created_at
+    SELECT c.id, c.member_id, m.username, c.parent_comment_id, c.comment_text, c.created_at
     FROM comment c
+    JOIN member m ON m.id = c.member_id
     WHERE c.review_id = p_review_id
     ORDER BY c.created_at ASC;
 END;
