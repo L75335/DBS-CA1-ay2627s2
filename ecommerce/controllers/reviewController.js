@@ -37,10 +37,10 @@ const deleteReview = async (req, res) => {
   }
 };
 
-const getReviewsByProduct = async (req, res) => {
+const getMyReviews = async (req, res) => {
   try {
-    const { productId } = req.params;
-    const reviews = await reviewModel.getReviewsByProduct(productId);
+    const memberId = req.user.id;
+    const reviews = await reviewModel.getReviewsByMember(memberId);
     res.json({ success: true, reviews });
   } catch (err) {
     console.error(err);
@@ -48,4 +48,4 @@ const getReviewsByProduct = async (req, res) => {
   }
 };
 
-module.exports = { createReview, updateReview, deleteReview, getReviewsByProduct };
+module.exports = { createReview, updateReview, deleteReview, getMyReviews };

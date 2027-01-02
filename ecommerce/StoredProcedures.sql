@@ -103,27 +103,37 @@ END;
 $$ LANGUAGE plpgsql;
 
 
--- Get_reviews: returns all reviews for a given product, newest first.
--- Validates: the product exists.
-CREATE OR REPLACE FUNCTION get_reviews(p_product_id INTEGER)
+-- Get_reviews: returns all reviews belonging to a given member,
+-- across every product they've reviewed, newest first. Joined
+-- with product so the app can display which product each review
+-- is for. Validates: the member exists.
+-- (Reviews of a single product, across different members, are a
+-- separate concern handled by productModel.js's getProductWithReviews
+-- via plain SQL for the single-product display page -- not this
+-- named procedure, which the brief scopes to "all reviews of the
+-- member".)
+DROP FUNCTION IF EXISTS get_reviews(INTEGER);
+
+CREATE OR REPLACE FUNCTION get_reviews(p_member_id INTEGER)
 RETURNS TABLE (
     review_id INTEGER,
-    member_id INTEGER,
+    product_id INTEGER,
+    product_name VARCHAR,
     rating INTEGER,
     review_text TEXT,
-    created_at TIMESTAMP,
     updated_at TIMESTAMP
 ) AS $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM product WHERE id = p_product_id) THEN
-        RAISE EXCEPTION 'Product % does not exist', p_product_id;
+    IF NOT EXISTS (SELECT 1 FROM member WHERE id = p_member_id) THEN
+        RAISE EXCEPTION 'Member % does not exist', p_member_id;
     END IF;
 
     RETURN QUERY
-    SELECT r.id, r.member_id, r.rating, r.review_text, r.created_at, r.updated_at
+    SELECT r.id, r.product_id, p.name, r.rating, r.review_text, r.updated_at
     FROM review r
-    WHERE r.product_id = p_product_id
-    ORDER BY r.created_at DESC;
+    JOIN product p ON p.id = r.product_id
+    WHERE r.member_id = p_member_id
+    ORDER BY r.updated_at DESC;
 END;
 $$ LANGUAGE plpgsql;
 
