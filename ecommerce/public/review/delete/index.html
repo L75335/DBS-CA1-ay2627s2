@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Delete Review – HydroMax Shop</title>
+  <link rel="stylesheet" href="/review/style.css"/>
+</head>
+<body>
+
+  <!-- Navbar -->
+  <nav class="navbar">
+    <div class="nav-brand">
+      <span class="nav-icon">💧</span>
+      <span>HydroMax Shop</span>
+    </div>
+    <div class="nav-links">
+      <span class="nav-welcome">Welcome, <strong id="navUsername">User</strong></span>
+      <a href="/product/retrieve" class="nav-link">All Products</a>
+      <a href="/review/retrieve/all" class="nav-link">My Reviews</a>
+      <button class="btn-logout" onclick="logout()">Logout</button>
+    </div>
+  </nav>
+
+  <!-- Page Header -->
+  <div class="page-header">
+    <h1>Delete Review</h1>
+    <p>This will also remove any comments left on this review</p>
+  </div>
+
+  <!-- Main Content -->
+  <main class="main-content">
+
+    <!-- Message -->
+    <div id="message" class="message hidden"></div>
+
+    <!-- No review selected state -->
+    <div id="emptyState" class="form-card empty-state hidden">
+      <div class="empty-state-icon">🗑️</div>
+      <h3>No review selected</h3>
+      <p>Go to "My Reviews" and click Delete on the review you want to remove.</p>
+      <a href="/review/retrieve/all" class="btn-secondary">My Reviews</a>
+    </div>
+
+    <!-- Confirm Delete -->
+    <div id="confirmCard" class="form-card confirm-box hidden">
+      <div class="confirm-icon">⚠️</div>
+      <h3>Delete your review for <span id="productNameDisplay">this product</span>?</h3>
+      <p style="color:#888; margin: 10px 0 24px;">
+        This action is permanent and cannot be undone. Any comments and replies
+        on this review will be deleted along with it.
+      </p>
+      <div class="form-actions">
+        <button class="btn-primary btn-danger" id="confirmDeleteBtn">Yes, Delete Review</button>
+        <a href="/review/retrieve/all" class="btn-secondary">Cancel</a>
+      </div>
+    </div>
+
+  </main>
+
+  <footer class="footer">
+    <p>© 2025 HydroMax Shop · ST0525 Database Systems CA1</p>
+  </footer>
+
+  <script src="/review/delete/script.js"></script>
+</body>
+</html>
