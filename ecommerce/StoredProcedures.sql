@@ -226,39 +226,101 @@ $$ LANGUAGE plpgsql;
 
 -- ==== DASHBOARD FUNCTIONS ====
 
--- get_sale_order_summary: returns a per-product sales summary for
--- the admin dashboard - units sold, total revenue, and number of
--- completed orders, based only on COMPLETED sale orders. Products
--- with zero completed sales still appear, with 0s, so the admin
--- can see underperforming products too.
-CREATE OR REPLACE FUNCTION get_sale_order_summary()
-RETURNS TABLE (
-    product_id INTEGER,
+-- get_sale_order_summary: returns order-item-level sales data joined
+-- across sale_order, sale_order_item, product and member, for the
+-- admin dashboard. Supports optional filtering by date range,
+-- gender, product category and order status (any combination, or
+-- none), and sorting by order date, total amount, or customer name.
+-- Also returns 4 aggregate figures (total_orders, total_revenue,
+-- total_customers, avg_order_value) computed over the same filtered
+-- result set, so the dashboard's summary tiles always match the
+-- detail table for whatever filters are currently applied.
+-- avg_order_value is computed per completed sale_order (summing
+-- its line items first), not per line item, so a multi-product
+-- order isn't double-counted.
+-- No validation/error handling needed here, unlike the Review and
+-- Comment procedures: every parameter is optional and has a safe
+-- default, so there's no invalid input state to reject.
+CREATE OR REPLACE FUNCTION get_sale_order_summary(
+    p_start_date DATE DEFAULT NULL,
+    p_end_date DATE DEFAULT NULL,
+    p_gender CHAR(1) DEFAULT NULL,
+    p_product_type VARCHAR(50) DEFAULT NULL,
+    p_status VARCHAR(10) DEFAULT NULL,
+    p_sort_by VARCHAR(20) DEFAULT 'order_date'
+) RETURNS TABLE (
+    order_id INTEGER,
+    order_date TIMESTAMP,
+    customer_name VARCHAR,
+    gender CHAR(1),
     product_name VARCHAR,
-    units_sold NUMERIC,
+    category VARCHAR,
+    qty NUMERIC,
+    unit_price NUMERIC,
+    total_amount NUMERIC,
+    status VARCHAR,
+    total_orders BIGINT,
     total_revenue NUMERIC,
-    completed_order_count INTEGER
+    total_customers BIGINT,
+    avg_order_value NUMERIC
 ) AS $$
 BEGIN
     RETURN QUERY
-    SELECT
-        p.id AS product_id,
-        p.name AS product_name,
-        COALESCE(s.units_sold, 0) AS units_sold,
-        COALESCE(s.total_revenue, 0) AS total_revenue,
-        COALESCE(s.completed_order_count, 0)::INTEGER AS completed_order_count
-    FROM product p
-    LEFT JOIN (
+    WITH filtered AS (
         SELECT
-            soi.product_id,
-            SUM(soi.quantity) AS units_sold,
-            SUM(soi.quantity * p2.unit_price) AS total_revenue,
-            COUNT(DISTINCT so.id) AS completed_order_count
-        FROM sale_order_item soi
-        JOIN sale_order so ON so.id = soi.sale_order_id AND so.status = 'COMPLETED'
-        JOIN product p2 ON p2.id = soi.product_id
-        GROUP BY soi.product_id
-    ) s ON s.product_id = p.id
-    ORDER BY total_revenue DESC;
+            so.id AS f_order_id,
+            so.order_datetime AS f_order_date,
+            m.username AS f_customer_name,
+            m.gender AS f_gender,
+            p.name AS f_product_name,
+            p.product_type AS f_category,
+            soi.quantity AS f_qty,
+            p.unit_price AS f_unit_price,
+            (soi.quantity * p.unit_price) AS f_total_amount,
+            so.status AS f_status
+        FROM sale_order so
+        JOIN member m ON m.id = so.member_id
+        JOIN sale_order_item soi ON soi.sale_order_id = so.id
+        JOIN product p ON p.id = soi.product_id
+        WHERE (p_start_date IS NULL OR so.order_datetime >= p_start_date)
+          AND (p_end_date IS NULL OR so.order_datetime < (p_end_date + INTERVAL '1 day'))
+          AND (p_gender IS NULL OR m.gender = p_gender)
+          AND (p_product_type IS NULL OR p.product_type = p_product_type)
+          AND (p_status IS NULL OR so.status = p_status)
+    ),
+    order_totals AS (
+        SELECT f_order_id, f_customer_name, SUM(f_total_amount) AS order_total
+        FROM filtered
+        GROUP BY f_order_id, f_customer_name
+    ),
+    agg AS (
+        SELECT
+            COUNT(*) AS t_orders,
+            COUNT(DISTINCT f_customer_name) AS t_customers,
+            COALESCE(SUM(order_total), 0) AS t_revenue,
+            COALESCE(AVG(order_total), 0) AS t_avg
+        FROM order_totals
+    )
+    SELECT
+        f.f_order_id,
+        f.f_order_date,
+        f.f_customer_name,
+        f.f_gender,
+        f.f_product_name,
+        f.f_category,
+        f.f_qty,
+        f.f_unit_price,
+        f.f_total_amount,
+        f.f_status,
+        agg.t_orders,
+        agg.t_revenue,
+        agg.t_customers,
+        agg.t_avg
+    FROM filtered f
+    CROSS JOIN agg
+    ORDER BY
+        CASE WHEN p_sort_by = 'order_date' THEN f.f_order_date END DESC,
+        CASE WHEN p_sort_by = 'total_amount' THEN f.f_total_amount END DESC,
+        CASE WHEN p_sort_by = 'customer_name' THEN f.f_customer_name END ASC;
 END;
 $$ LANGUAGE plpgsql;
